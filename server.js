@@ -5,7 +5,7 @@ import { Server } from 'socket.io';
 
 const app = express();
 app.use(cors({ origin: true }));
-app.get('/health', (_req, res) => res.json({ ok: true, service: 'pokemon-online-room-server', protocol: 2 }));
+app.get('/health', (_req, res) => res.json({ ok: true, service: 'pokemon-online-room-server', protocol: 3 }));
 
 const server = http.createServer(app);
 const io = new Server(server, {
@@ -117,19 +117,22 @@ io.on('connection', socket => {
     sendRoomReady(room);
   });
 
-  socket.on('room:start', () => {
+  socket.on('room:start', (ack) => {
     const code = socket.data.roomCode;
     const room = code && rooms.get(code);
     if (!room || !room.full || room.started) {
-      socket.emit('room:error', { message: 'Phòng chưa đủ 2 người hoặc trận đã bắt đầu.' }); return;
+      const message = 'Phòng chưa đủ 2 người hoặc trận đã bắt đầu.';
+      socket.emit('room:error', { message }); if (typeof ack === 'function') ack({ ok: false, message }); return;
     }
     const hostId = [...room.players.entries()].find(([, p]) => p.seat === 0)?.[0];
     if (hostId !== socket.id) {
-      socket.emit('room:error', { message: 'Chỉ chủ phòng mới có thể bắt đầu trận.' }); return;
+      const message = 'Chỉ chủ phòng mới có thể bắt đầu trận.';
+      socket.emit('room:error', { message }); if (typeof ack === 'function') ack({ ok: false, message }); return;
     }
     room.started = true;
     const players = playerList(room);
     for (const id of room.players.keys()) io.to(id).emit('room:started', { code: room.code, players });
+    if (typeof ack === 'function') ack({ ok: true, code: room.code });
   });
 
   socket.on('combat:state', payload => {

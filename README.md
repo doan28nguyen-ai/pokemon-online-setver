@@ -23,3 +23,8 @@ The server is a relay, not an authoritative anti-cheat simulation. Test the clie
 ## Protocol 3 (phòng chờ trước trận)
 
 Khi người thứ hai vào phòng, server gửi `room:ready` cho cả hai và giữ phòng ở trạng thái chờ. Chỉ khi chủ phòng (seat 0) gửi `room:start`, server mới phát `room:started` cho cả hai máy và bật đồng bộ chiến đấu.
+
+
+## v3 waiting-room start event
+
+This version supports `room:start`, broadcasts `room:started` to both players, and acknowledges the host request. The `/health` endpoint reports `protocol: 3`; verify this after Render finishes deploying.
