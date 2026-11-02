@@ -34,8 +34,8 @@ function playerList(room) {
   return [...room.players.values()].sort((a, b) => a.seat - b.seat).map(p => ({ seat: p.seat, pokemon: p.pokemon, map: p.map }));
 }
 function sendRoomReady(room) {
-  if (room.players.size !== 2 || room.started) return;
-  room.started = true;
+  if (room.players.size !== 2 || room.started || room.full) return;
+  room.full = true;
   const players = playerList(room);
   for (const id of room.players.keys()) io.to(id).emit('room:ready', { code: room.code, players });
 }
@@ -47,12 +47,21 @@ function leaveRoom(socket, disconnected = false) {
   if (!room) return;
   room.players.delete(socket.id);
   if (room.players.size === 0) { rooms.delete(code); return; }
+  // Before the match starts, keep the host's room alive so another guest can join.
+  if (!room.started) {
+    const remaining = [...room.players.entries()][0];
+    if (remaining && remaining[1].seat === 0) {
+      room.full = false;
+      io.to(remaining[0]).emit('room:player-left', { code });
+      return;
+    }
+  }
   for (const id of room.players.keys()) {
     io.to(id).emit(disconnected ? 'room:opponent-disconnected' : 'room:opponent-left', { code });
     const peer = io.sockets.sockets.get(id);
     if (peer) peer.data.roomCode = null;
   }
-  // A room is one match only; release its code after either player leaves.
+  // A started match is one-shot; if its player leaves, release the room code.
   rooms.delete(code);
 }
 function rateLimit(socket, key, maxPerSecond) {
@@ -106,6 +115,21 @@ io.on('connection', socket => {
     socket.join(code);
     socket.emit('room:joined', { code, capacity: 2 });
     sendRoomReady(room);
+  });
+
+  socket.on('room:start', () => {
+    const code = socket.data.roomCode;
+    const room = code && rooms.get(code);
+    if (!room || !room.full || room.started) {
+      socket.emit('room:error', { message: 'Phòng chưa đủ 2 người hoặc trận đã bắt đầu.' }); return;
+    }
+    const hostId = [...room.players.entries()].find(([, p]) => p.seat === 0)?.[0];
+    if (hostId !== socket.id) {
+      socket.emit('room:error', { message: 'Chỉ chủ phòng mới có thể bắt đầu trận.' }); return;
+    }
+    room.started = true;
+    const players = playerList(room);
+    for (const id of room.players.keys()) io.to(id).emit('room:started', { code: room.code, players });
   });
 
   socket.on('combat:state', payload => {
